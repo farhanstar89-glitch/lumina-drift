@@ -5,6 +5,7 @@ import { chromium } from 'playwright';
 
 const BASE = 'http://127.0.0.1:8931/?noshadow';
 const LEVEL = parseInt(process.env.LEVEL || '0', 10); // 0-based level to playtest
+const BOT_MS = parseInt(process.env.BOT_MS || '150000', 10); // bot wall-clock budget
 const errors = [];
 let failures = 0;
 function check(name, ok, extra = '') {
@@ -71,13 +72,14 @@ async function setKey(code, down) {
     }
   }
 }
-while (Date.now() - t0 < 150000) {
+while (Date.now() - t0 < BOT_MS) {
   const snap = await page.evaluate(() => {
     const L = window.__lumina.levelData();
     const pos = window.__lumina.playerPos();
     let target = null;
     for (const p of L.plats) {
-      if (p.z < pos.z - 1 && p.y >= pos.y - 0.5) {
+      // nearest platform ahead that isn't impossibly high (jump reaches 2.4)
+      if (p.z < pos.z - 1 && p.y - pos.y <= 3.0) {
         if (!target || p.z > target.z) target = p;
       }
     }
@@ -92,6 +94,7 @@ while (Date.now() - t0 < 150000) {
       ground: window.__lumina.groundPlat(),
       targetX: target ? target.x : L.goal[0],
       targetT: target ? target.t : 'solid',
+      spikes: L.spikes || [],
     };
   });
   result = snap;
@@ -103,6 +106,11 @@ while (Date.now() - t0 < 150000) {
   const edgeDist = snap.ground ? snap.pos.z - (snap.ground.z - snap.ground.d / 2) : 99;
   const phaseMismatch = (snap.targetT === 'light' && snap.phase === 'dark')
     || (snap.targetT === 'dark' && snap.phase === 'light');
+  // Spike strip ahead on the current line: hop over it.
+  const spikeAhead = snap.grounded && (snap.spikes || []).some((s) =>
+    Math.abs(s.x - snap.pos.x) < s.w / 2 + 0.3 &&
+    snap.pos.z - s.z > -0.5 && snap.pos.z - s.z < 2.0);
+  if (spikeAhead) await page.keyboard.press('Space');
   if (!snap.grounded) {
     // mid-air: steer toward the target, keep forward held; ONE coyote jump
     // if lined up just after leaving an edge (vy near 0, not yet falling fast).

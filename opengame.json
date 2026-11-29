@@ -1,0 +1,10 @@
+{
+  "$schema": "https://opengame.io/schema/opengame.json",
+  "title": "Lumina Drift",
+  "tagline": "auto",
+  "description": "A 3D light and dark puzzle-platformer. Guide Lumen the light-sprite across floating sky-islands, collect the lost shards, and shift between Light and Dark to reveal hidden platforms.",
+  "genre": "auto",
+  "kind": "game",
+  "controls": "auto",
+  "players": "auto"
+}
