@@ -5,7 +5,9 @@ import { chromium } from 'playwright';
 
 const BASE = 'http://127.0.0.1:8931/?noshadow';
 const LEVEL = parseInt(process.env.LEVEL || '0', 10); // 0-based level to playtest
-const BOT_MS = parseInt(process.env.BOT_MS || '150000', 10); // bot wall-clock budget
+// Bot wall-clock budget: long levels need more game time at sandbox FPS.
+// Default scales with the level's par time (6s wall per 1s par, min 150s).
+const BOT_MS_ENV = parseInt(process.env.BOT_MS || '0', 10);
 const errors = [];
 let failures = 0;
 function check(name, ok, extra = '') {
@@ -51,15 +53,19 @@ await page.keyboard.press('KeyE');
 await page.waitForTimeout(300);
 check('phase flips back to light', (await page.evaluate(() => window.__lumina.phase)) === 'light');
 
-// Play Level 1 with an edge-aware steering bot: steer toward the nearest
+// Play the level with an edge-aware steering bot: steer toward the nearest
 // platform ahead, stop at the edge until aligned, then hop from the edge.
 // Poll state; stop on complete/timeout.
 let result = { state: '', shards: 0, deaths: 0, pos: null };
+const par = await page.evaluate(() => window.__lumina.levelData().par);
+const BOT_MS = BOT_MS_ENV || Math.min(420000, Math.max(150000, par * 6000));
+console.log(`INFO  bot budget ${BOT_MS / 1000}s (par ${par}s)`);
 const t0 = Date.now();
 let steering = null; // 'KeyA' | 'KeyD' | null
 let forward = false;
 let coyoteUsed = false; // one coyote jump per fall (repeat presses chop the jump via the keyup cut)
 let shiftedThisJump = false; // one mid-air phase shift per jump
+let lastDeaths = 0;
 async function setKey(code, down) {
   if (code === 'KeyW') {
     if (down !== forward) { forward ? await page.keyboard.up('KeyW') : await page.keyboard.down('KeyW'); forward = down; }
@@ -90,16 +96,22 @@ while (Date.now() - t0 < BOT_MS) {
       pos,
       grounded: window.__lumina.grounded,
       vy: window.__lumina.vy,
+      vz: window.__lumina.vz,
       phase: window.__lumina.phase,
       ground: window.__lumina.groundPlat(),
       target,
       goalX: L.goal[0],
       spikes: L.spikes || [],
+      springs: L.springs || [],
     };
   });
   result = snap;
   if (snap.state === 'complete') break;
   if (snap.state !== 'playing') break;
+  if (process.env.DEATH_LOG && snap.deaths > lastDeaths) {
+    console.log(`DEATH ${snap.deaths} at (${snap.pos.x.toFixed(1)}, ${snap.pos.y.toFixed(1)}, ${snap.pos.z.toFixed(1)}) phase=${snap.phase} shards=${snap.shards}`);
+    lastDeaths = snap.deaths;
+  }
   if (snap.grounded) { coyoteUsed = false; shiftedThisJump = false; } // back on the ground: coyote jump available again
   const targetX = snap.target ? snap.target.x : snap.goalX;
   const targetT = snap.target ? snap.target.t : 'solid';
@@ -109,9 +121,11 @@ while (Date.now() - t0 < BOT_MS) {
   const phaseMismatch = (targetT === 'light' && snap.phase === 'dark')
     || (targetT === 'dark' && snap.phase === 'light');
   // Mover target swung far from its base: wait at the base line, don't chase.
+  // Threshold is tight (1.0): near the base the mover is at its turning
+  // point (slow), so the jump lands where the mover still is.
   const moverOff = snap.target && snap.target.t === 'move' &&
-    (Math.abs(snap.target.x - snap.target.baseX) > 2 ||
-     Math.abs(snap.target.z - snap.target.baseZ) > 2);
+    (Math.abs(snap.target.x - snap.target.baseX) > 1.0 ||
+     Math.abs(snap.target.z - snap.target.baseZ) > 1.0);
   if (moverOff) {
     await setKey('KeyW', false);
     const bx = snap.target.baseX - snap.pos.x;
@@ -156,7 +170,22 @@ while (Date.now() - t0 < BOT_MS) {
     await setKey('KeyW', gapZ <= 4.5);
     await setKey('KeyA', false);
     await setKey('KeyD', false);
-    if (gapZ <= 4.5 && edgeDist < 2.2) await page.keyboard.press('Space');
+    // A spring pad just ahead: do NOT jump — run into it and let it launch you.
+    // (Jumping over the pad skips the launch and strands you short of the goal.)
+    const springAhead = (snap.springs || []).some((s) =>
+      Math.abs(s.x - snap.pos.x) < 1.2 && Math.abs(s.y - snap.pos.y) < 1.0 &&
+      snap.pos.z - s.z > -0.5 && snap.pos.z - s.z < 2.0);
+    // Smart jump: hop so the landing lands near the target's center
+    // (full hop ≈ 6 units), not just at the edge — jumping at the edge
+    // overshoots short gaps and lands past small platforms.
+    // Only jump once running forward at speed: jumping straight after
+    // strafing in place goes nowhere and strands you mid-gap.
+    // Fall back to jumping at the very edge so the player never runs off.
+    const idealJumpZ = snap.target ? snap.target.z + 6.0 : -Infinity;
+    const hasSpeed = snap.vz < -3;
+    if (!springAhead && gapZ <= 4.5 && hasSpeed && (snap.pos.z <= idealJumpZ || edgeDist < 0.8)) {
+      await page.keyboard.press('Space');
+    }
   }
   await page.waitForTimeout(80);
 }

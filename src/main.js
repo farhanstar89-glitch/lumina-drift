@@ -448,16 +448,19 @@ function stepPhysics(dt) {
   const accel = player.grounded ? RUN_ACCEL : AIR_ACCEL;
   player.vel.x += ix * accel * dt;
   player.vel.z += iz * accel * dt;
-  // friction / clamp
+  // friction / clamp — per axis, so releasing forward while strafing
+  // actually stops you (otherwise landing momentum slides you off
+  // small platforms while you turn).
   const hSpeed = Math.hypot(player.vel.x, player.vel.z);
   const max = RUN_SPEED;
   if (hSpeed > max) {
     player.vel.x *= max / hSpeed;
     player.vel.z *= max / hSpeed;
   }
-  if (ix === 0 && iz === 0 && player.grounded) {
+  if (player.grounded) {
     const f = Math.max(0, 1 - 12 * dt);
-    player.vel.x *= f; player.vel.z *= f;
+    if (ix === 0) player.vel.x *= f;
+    if (iz === 0) player.vel.z *= f;
   }
 
   // jump
@@ -925,6 +928,7 @@ window.__lumina = {
   get time() { return levelTime; },
   get grounded() { return player.grounded; },
   get vy() { return player.vel.y; },
+  get vz() { return player.vel.z; },
   groundPlat: () => {
     const c = player.groundCol;
     if (!c) return null;
