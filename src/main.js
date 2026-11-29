@@ -158,6 +158,90 @@ function updateParticles(dt) {
   pGeo.attributes.color.needsUpdate = true;
 }
 
+// ---------- game feel: screen shake, shockwave rings, flash, trails, combo ----------
+// Screen shake: addShake(amp) on big events; decays in updateVisuals.
+let shakeAmp = 0;
+function addShake(a) { shakeAmp = Math.min(0.45, shakeAmp + a); }
+
+// Shockwave rings: small pool of camera-facing rings, reused (no allocation).
+const rings = [];
+{
+  const ringGeo = new THREE.RingGeometry(0.85, 1, 40);
+  for (let i = 0; i < 3; i++) {
+    const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({
+      color: 0xffffff, transparent: true, opacity: 0, side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    m.visible = false;
+    scene.add(m);
+    rings.push({ mesh: m, t: 1, max: 6 });
+  }
+}
+let ringCursor = 0;
+function spawnRing(x, y, z, color, maxScale = 6) {
+  const r = rings[ringCursor];
+  ringCursor = (ringCursor + 1) % rings.length;
+  r.mesh.position.set(x, y, z);
+  r.mesh.material.color.setHex(color);
+  r.mesh.scale.setScalar(0.6);
+  r.mesh.material.opacity = 0.9;
+  r.mesh.visible = true;
+  r.t = 0; r.max = maxScale;
+}
+function updateRings(dt) {
+  for (const r of rings) {
+    if (!r.mesh.visible) continue;
+    r.t += dt * 2.0;
+    if (r.t >= 1) { r.mesh.visible = false; r.mesh.material.opacity = 0; continue; }
+    r.mesh.quaternion.copy(camera.quaternion);
+    r.mesh.scale.setScalar(0.6 + r.t * r.max);
+    r.mesh.material.opacity = 0.9 * (1 - r.t);
+  }
+}
+
+// Full-screen flash (death = red, goal = gold). DOM overlay, cheap.
+let flashTimer = null;
+function flash(color, peak = 0.35) {
+  const el = $('flash');
+  el.style.background = color;
+  el.style.transition = 'none';
+  el.style.opacity = String(peak);
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => {
+    el.style.transition = 'opacity 0.4s ease-out';
+    el.style.opacity = '0';
+  }, 40);
+}
+
+// Phase-shift trail: colored motes stream off Lumen for a beat after shifting.
+let trailTimer = 0;
+let trailAcc = 0;
+const TRAIL_COLOR = { light: 0xffd76a, dark: 0xb78cff };
+
+// Shard combo: shards collected within COMBO_WINDOW of each other chain up.
+// Shown in the HUD; resets on death, on level start, or when the window lapses.
+const COMBO_WINDOW = 4;
+let combo = 0;
+let comboTimer = 0;
+function updateComboHud(pop = false) {
+  const chip = $('combo-chip');
+  if (combo >= 2) {
+    chip.classList.remove('hidden');
+    $('combo-count').textContent = `x${combo}`;
+    if (pop) {
+      chip.classList.remove('pop');
+      void chip.offsetWidth; // restart the pop animation
+      chip.classList.add('pop');
+    }
+  } else {
+    chip.classList.add('hidden');
+  }
+}
+function resetCombo() {
+  combo = 0; comboTimer = 0;
+  updateComboHud();
+}
+
 // ---------- level construction ----------
 let levelGroup = null;      // THREE.Group of the current level
 let colliders = [];         // { minX,maxX,minZ, top, mesh, plat, baseX, baseZ }
@@ -391,7 +475,10 @@ function setPhase(p, silent = false) {
   $('phase-label').textContent = dark ? 'DARK' : 'LIGHT';
   if (!silent) {
     audio.phase();
-    spawnParticles(player.pos.x, player.pos.y + 0.9, player.pos.z, 18, dark ? 0xb78cff : 0xffd76a, 5, 2, 0.6);
+    const col = dark ? 0xb78cff : 0xffd76a;
+    spawnParticles(player.pos.x, player.pos.y + 0.9, player.pos.z, 18, col, 5, 2, 0.6);
+    spawnRing(player.pos.x, player.pos.y + 0.9, player.pos.z, col, 5);
+    trailTimer = 0.6; // colored motes stream off Lumen briefly after the shift
   }
 }
 
@@ -517,7 +604,7 @@ function stepPhysics(dt) {
         if (player.vel.y < -14) {
           player.squash = 0.65;
           audio.land();
-          spawnParticles(player.pos.x, player.pos.y + 0.1, player.pos.z, 6, 0xffffff, 2, 1, 0.35);
+          spawnParticles(player.pos.x, player.pos.y + 0.1, player.pos.z, 12, 0xdfe8ff, 2.5, 1.2, 0.5);
         }
         player.vel.y = 0;
         player.grounded = true;
@@ -554,7 +641,9 @@ function stepPhysics(dt) {
       player.grounded = false; player.groundCol = null;
       player.squash = 1.4;
       audio.spring();
-      spawnParticles(sp.x, sp.y + 0.5, sp.z, 14, 0x7dffb0, 3, 4, 0.6);
+      spawnParticles(sp.x, sp.y + 0.5, sp.z, 20, 0x7dffb0, 3, 4, 0.6);
+      spawnRing(sp.x, sp.y + 0.5, sp.z, 0x7dffb0, 3);
+      addShake(0.12);
     }
   }
 
@@ -568,7 +657,13 @@ function stepPhysics(dt) {
       s.mesh.visible = false; s.halo.visible = false;
       shardsGot++;
       audio.shard(shardsGot);
-      spawnParticles(s.x, s.y, s.z, 20, s.phase === 'dark' ? 0xb78cff : 0xffd76a, 4, 3, 0.8);
+      const col = s.phase === 'dark' ? 0xb78cff : 0xffd76a;
+      spawnParticles(s.x, s.y, s.z, 26, col, 4, 3, 0.8);
+      spawnRing(s.x, s.y, s.z, col, 3.5);
+      // combo: chain shards collected within a short window
+      combo = comboTimer > 0 ? combo + 1 : 1;
+      comboTimer = COMBO_WINDOW;
+      updateComboHud(true);
       updateShardHud();
       if (shardsGot === 3) toast('✦ All shards found! Now reach the golden ring!');
     }
@@ -619,7 +714,10 @@ function die(msg) {
   deaths++;
   totalDeaths++;
   audio.death();
-  spawnParticles(player.pos.x, player.pos.y + 0.9, player.pos.z, 26, 0xff6b6b, 5, 4, 0.9);
+  spawnParticles(player.pos.x, player.pos.y + 0.9, player.pos.z, 34, 0xff6b6b, 5, 4, 0.9);
+  addShake(0.35);
+  flash('#ff3b30', 0.4);
+  resetCombo();
   player.pos.copy(respawn);
   player.vel.set(0, 0, 0);
   player.grounded = false; player.groundCol = null;
@@ -631,7 +729,10 @@ function startLevel(idx) {
   levelIdx = idx;
   const L = LEVELS[idx];
   buildLevel(idx);
-  phase = 'light';
+  // Force a full phase reset: setPhase() early-returns when the phase is
+  // unchanged, so assigning 'light' directly would leave the player's
+  // colors from the previous level (violet player in a LIGHT level).
+  phase = 'dark';
   setPhase('light', true);
   $('phase-chip').classList.remove('dark');
   $('phase-label').textContent = 'LIGHT';
@@ -639,6 +740,8 @@ function startLevel(idx) {
   player.vel.set(0, 0, 0);
   respawn.set(L.spawn[0], L.spawn[1], L.spawn[2]);
   levelTime = 0; deaths = 0; shardsGot = 0; goalReached = false;
+  resetCombo();
+  trailTimer = 0; trailAcc = 0;
   $('level-chip').textContent = `Level ${idx + 1} · ${WORLDS[L.world].name}`;
   updateShardHud();
   $('timer').textContent = '0:00.0';
@@ -680,7 +783,11 @@ function levelComplete() {
   goalReached = true;
   state = 'complete';
   audio.goal();
-  spawnParticles(goal.x, goal.y + 1.6, goal.z, 40, 0xffd76a, 6, 5, 1.1);
+  spawnParticles(goal.x, goal.y + 1.6, goal.z, 60, 0xffd76a, 6, 5, 1.1);
+  spawnParticles(goal.x, goal.y + 1.6, goal.z, 24, 0xb78cff, 5, 4, 1.0);
+  spawnRing(goal.x, goal.y + 1.6, goal.z, 0xffd76a, 10);
+  flash('#ffd76a', 0.22);
+  addShake(0.15);
   const L = LEVELS[levelIdx];
   const medal = medalFor(levelTime, L.par);
   const prev = save.best[levelIdx];
@@ -720,6 +827,10 @@ function showGameComplete() {
 
 function updateShardHud() {
   $('shard-count').textContent = `${shardsGot} / 3`;
+  const chip = $('shard-count').parentElement;
+  chip.classList.remove('pop');
+  void chip.offsetWidth;
+  chip.classList.add('pop');
 }
 
 // ---------- UI wiring ----------
@@ -810,6 +921,18 @@ function updateVisuals(dt) {
   phaseLight.position.set(player.pos.x, player.pos.y + 3, player.pos.z);
   phaseLight.intensity = 6 + Math.sin(elapsed * 2.2) * 1.5;
 
+  // shockwave rings + phase-shift trail
+  updateRings(dt);
+  if (trailTimer > 0) {
+    trailTimer -= dt;
+    trailAcc += dt;
+    while (trailAcc > 0.05) {
+      trailAcc -= 0.05;
+      spawnParticles(player.pos.x, player.pos.y + 0.9, player.pos.z, 2,
+        TRAIL_COLOR[phase], 1.2, 0.6, 0.45);
+    }
+  }
+
   // platform phase opacity
   for (const col of colliders) {
     if (col.plat.t === 'light' || col.plat.t === 'dark') {
@@ -877,6 +1000,13 @@ function updateVisuals(dt) {
   camPos.copy(player.pos).add(CAM_OFFSET);
   camera.position.lerp(camPos, Math.min(1, dt * 4.5));
   camera.lookAt(camTarget);
+  // screen shake (decays fast; small so it never hides the player)
+  if (shakeAmp > 0.001) {
+    camera.position.x += (Math.random() - 0.5) * shakeAmp;
+    camera.position.y += (Math.random() - 0.5) * shakeAmp;
+    camera.position.z += (Math.random() - 0.5) * shakeAmp * 0.5;
+    shakeAmp = Math.max(0, shakeAmp - dt * 1.6);
+  }
   // sun shadow follows the player
   sun.position.set(player.pos.x + 12, player.pos.y + 24, player.pos.z + 8);
   sun.target.position.set(player.pos.x, player.pos.y, player.pos.z - 6);
@@ -895,6 +1025,11 @@ function frame(now) {
   if (state === 'playing') {
     levelTime += dt;
     $('timer').textContent = fmtTime(levelTime);
+    // combo window decays in game time; lapsing clears the chain
+    if (comboTimer > 0) {
+      comboTimer -= dt;
+      if (comboTimer <= 0) { combo = 0; updateComboHud(); }
+    }
     acc += dt;
     let steps = 0;
     while (acc >= FIXED_DT && steps < 5) {
@@ -924,8 +1059,10 @@ window.__lumina = {
   get level() { return levelIdx; },
   get phase() { return phase; },
   get shards() { return shardsGot; },
+  get combo() { return combo; },
   get deaths() { return deaths; },
   get time() { return levelTime; },
+  shardsLeft: () => shards.filter((s) => !s.taken).map((s) => ({ x: s.x, y: s.y, z: s.z, phase: s.phase })),
   get grounded() { return player.grounded; },
   get vy() { return player.vel.y; },
   get vz() { return player.vel.z; },

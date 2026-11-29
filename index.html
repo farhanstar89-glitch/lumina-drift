@@ -107,6 +107,19 @@
   }
   #toast.show { opacity: 1; }
 
+  #flash {
+    position: fixed; inset: 0; background: #fff; opacity: 0;
+    pointer-events: none; z-index: 7;
+  }
+
+  #combo-chip { border-color: rgba(255, 150, 60, 0.6); color: #ffb066; }
+  .hud-chip.pop { animation: comboPop 0.3s ease; }
+  @keyframes comboPop {
+    0% { transform: scale(1); }
+    40% { transform: scale(1.28); }
+    100% { transform: scale(1); }
+  }
+
   .panel-box {
     background: var(--panel); border: 1px solid rgba(242, 240, 255, 0.16);
     border-radius: 20px; padding: 28px 34px; max-width: 520px; width: 100%;
@@ -129,11 +142,13 @@
     <div class="hud-chip" id="phase-chip"><span class="dot"></span><span id="phase-label">LIGHT</span></div>
   </div>
   <div id="hud-right">
+    <div class="hud-chip hidden" id="combo-chip">🔥 <span id="combo-count">x2</span></div>
     <div class="hud-chip">✦ <span id="shard-count">0 / 3</span></div>
     <div class="hud-chip">⏱ <span id="timer">0:00.0</span></div>
     <button id="btn-pause" type="button">II Pause</button>
   </div>
 </div>
+<div id="flash"></div>
 <div id="toast"></div>
 
 <div id="menu" class="overlay">
