@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lumina Drift — a light &amp; dark puzzle-platformer</title>
+<style>
+  :root {
+    --gold: #ffd76a;
+    --violet: #b78cff;
+    --ink: #0b0e1a;
+    --panel: rgba(13, 17, 34, 0.86);
+    --text: #f2f0ff;
+    --muted: #a9a7c4;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: var(--ink); }
+  body { font-family: "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--text); }
+  #game-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+  .overlay {
+    position: fixed; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 18px; z-index: 10;
+    background: radial-gradient(ellipse at 50% 30%, rgba(43, 32, 86, 0.55), rgba(5, 6, 16, 0.88));
+    text-align: center; padding: 24px;
+  }
+  .hidden { display: none !important; }
+
+  h1.title {
+    font-size: clamp(44px, 8vw, 84px); letter-spacing: 0.08em; font-weight: 800;
+    background: linear-gradient(90deg, var(--gold), #fff3c4 45%, var(--violet));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    text-shadow: 0 0 42px rgba(183, 140, 255, 0.35);
+  }
+  .subtitle { color: var(--muted); font-size: clamp(15px, 2.2vw, 19px); max-width: 560px; line-height: 1.5; }
+  .subtitle b { color: var(--gold); }
+  .subtitle i { color: var(--violet); font-style: normal; font-weight: 700; }
+
+  .btn {
+    cursor: pointer; border: none; border-radius: 999px; padding: 14px 34px;
+    font-size: 17px; font-weight: 700; letter-spacing: 0.04em; color: #1a1206;
+    background: linear-gradient(180deg, #ffe9a3, var(--gold));
+    box-shadow: 0 6px 24px rgba(255, 215, 106, 0.35);
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+  }
+  .btn:hover { transform: translateY(-2px); box-shadow: 0 10px 30px rgba(255, 215, 106, 0.5); }
+  .btn:active { transform: translateY(0); }
+  .btn.ghost {
+    background: transparent; color: var(--text); border: 1px solid rgba(242, 240, 255, 0.35);
+    box-shadow: none; padding: 10px 24px; font-size: 15px;
+  }
+  .btn.ghost:hover { border-color: var(--gold); color: var(--gold); }
+  .btn.violet {
+    background: linear-gradient(180deg, #d9c2ff, var(--violet)); color: #1c1038;
+    box-shadow: 0 6px 24px rgba(183, 140, 255, 0.35);
+  }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+
+  .levels { display: grid; grid-template-columns: repeat(6, 56px); gap: 10px; margin-top: 4px; }
+  .lvl {
+    width: 56px; height: 56px; border-radius: 14px; border: 1px solid rgba(242, 240, 255, 0.25);
+    background: var(--panel); color: var(--text); font-size: 18px; font-weight: 700;
+    cursor: pointer; display: flex; align-items: center; justify-content: center;
+    position: relative; transition: transform 0.12s ease, border-color 0.12s ease;
+  }
+  .lvl:hover:not(:disabled) { transform: translateY(-2px); border-color: var(--gold); }
+  .lvl:disabled { opacity: 0.32; cursor: not-allowed; }
+  .lvl .medal { position: absolute; bottom: 3px; right: 6px; font-size: 11px; }
+  .lvl.world2 { border-color: rgba(255, 170, 90, 0.55); }
+  .lvl.world3 { border-color: rgba(140, 120, 255, 0.6); }
+
+  .keys {
+    display: grid; grid-template-columns: auto auto; gap: 6px 18px;
+    background: var(--panel); border: 1px solid rgba(242, 240, 255, 0.14);
+    border-radius: 14px; padding: 14px 20px; font-size: 14px; color: var(--muted); text-align: left;
+  }
+  .keys b { color: var(--text); }
+  kbd {
+    background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.25);
+    border-bottom-width: 2px; border-radius: 6px; padding: 1px 7px; font-family: inherit; color: var(--text);
+  }
+
+  /* HUD */
+  #hud {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 5; display: flex;
+    justify-content: space-between; align-items: flex-start; padding: 14px 18px;
+    pointer-events: none; font-weight: 700;
+  }
+  .hud-chip {
+    background: var(--panel); border: 1px solid rgba(242, 240, 255, 0.16);
+    border-radius: 999px; padding: 8px 16px; font-size: 15px; display: flex; gap: 8px; align-items: center;
+  }
+  .hud-chip .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 10px var(--gold); }
+  #phase-chip.dark .dot { background: var(--violet); box-shadow: 0 0 10px var(--violet); }
+  #hud-left, #hud-right { display: flex; gap: 10px; }
+  #hud button {
+    pointer-events: auto; cursor: pointer; background: var(--panel); color: var(--text);
+    border: 1px solid rgba(242, 240, 255, 0.25); border-radius: 999px; padding: 8px 14px; font-size: 14px; font-weight: 700;
+  }
+  #hud button:hover { border-color: var(--gold); }
+
+  #toast {
+    position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%);
+    background: var(--panel); border: 1px solid rgba(242, 240, 255, 0.2);
+    border-radius: 999px; padding: 10px 22px; font-size: 15px; font-weight: 600; z-index: 6;
+    opacity: 0; transition: opacity 0.25s ease; pointer-events: none; white-space: nowrap;
+  }
+  #toast.show { opacity: 1; }
+
+  .panel-box {
+    background: var(--panel); border: 1px solid rgba(242, 240, 255, 0.16);
+    border-radius: 20px; padding: 28px 34px; max-width: 520px; width: 100%;
+  }
+  .panel-box h2 { font-size: 30px; margin-bottom: 6px; }
+  .panel-box p { color: var(--muted); line-height: 1.55; margin-bottom: 10px; }
+  .big-medal { font-size: 52px; line-height: 1; }
+  .stat-line { display: flex; justify-content: center; gap: 26px; margin: 12px 0 4px; font-size: 16px; }
+  .stat-line span b { color: var(--gold); }
+  .credit { font-size: 12px; color: rgba(169, 167, 196, 0.7); margin-top: 10px; }
+  @media (max-width: 560px) { .levels { grid-template-columns: repeat(4, 56px); } }
+</style>
+</head>
+<body>
+<canvas id="game-canvas"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="hud-left">
+    <div class="hud-chip" id="level-chip">Level 1 · Dawn Meadows</div>
+    <div class="hud-chip" id="phase-chip"><span class="dot"></span><span id="phase-label">LIGHT</span></div>
+  </div>
+  <div id="hud-right">
+    <div class="hud-chip">✦ <span id="shard-count">0 / 3</span></div>
+    <div class="hud-chip">⏱ <span id="timer">0:00.0</span></div>
+    <button id="btn-pause" type="button">II Pause</button>
+  </div>
+</div>
+<div id="toast"></div>
+
+<div id="menu" class="overlay">
+  <h1 class="title">LUMINA DRIFT</h1>
+  <p class="subtitle">You are <b>Lumen</b>, a little light-sprite drifting across the broken sky.
+    Jump the floating islands, gather the lost shards — and <i>shift phase</i>:
+    golden islands exist only in the <b>Light</b>, violet ones only in the <i>Dark</i>.</p>
+  <div class="row">
+    <button id="btn-play" class="btn" type="button">▶&nbsp; Play</button>
+    <button id="btn-how" class="btn ghost" type="button">How to play</button>
+  </div>
+  <div id="level-grid" class="levels"></div>
+  <div id="how-box" class="keys hidden">
+    <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / arrows</span><span><b>Move</b></span>
+    <span><kbd>Space</kbd></span><span><b>Jump</b> (hold for higher)</span>
+    <span><kbd>E</kbd> or <kbd>Shift</kbd></span><span><b>Shift phase</b> Light ⇄ Dark</span>
+    <span><kbd>R</kbd></span><span><b>Restart level</b></span>
+    <span><kbd>P</kbd> / <kbd>Esc</kbd></span><span><b>Pause</b></span>
+    <span><kbd>M</kbd></span><span><b>Mute</b></span>
+  </div>
+  <p class="credit">A new game made for OpenGame Jam #1 · 12 levels · 3 worlds · best played with keyboard + mouse</p>
+</div>
+
+<div id="pause-menu" class="overlay hidden">
+  <div class="panel-box">
+    <h2>Paused</h2>
+    <p>Take a breath, little light.</p>
+    <div class="row">
+      <button id="btn-resume" class="btn" type="button">Resume</button>
+      <button id="btn-restart" class="btn violet" type="button">Restart level</button>
+      <button id="btn-quit" class="btn ghost" type="button">Main menu</button>
+    </div>
+  </div>
+</div>
+
+<div id="level-complete" class="overlay hidden">
+  <div class="panel-box">
+    <div class="big-medal" id="lc-medal">🥇</div>
+    <h2 id="lc-title">Level Complete!</h2>
+    <p id="lc-sub"></p>
+    <div class="stat-line">
+      <span>⏱ Time <b id="lc-time">0:00.0</b></span>
+      <span>✦ Shards <b id="lc-shards">0 / 3</b></span>
+      <span>💀 Deaths <b id="lc-deaths">0</b></span>
+    </div>
+    <div class="row" style="margin-top: 18px;">
+      <button id="btn-next" class="btn" type="button">Next level →</button>
+      <button id="btn-replay" class="btn violet" type="button">Replay</button>
+      <button id="btn-lc-menu" class="btn ghost" type="button">Menu</button>
+    </div>
+  </div>
+</div>
+
+<div id="game-complete" class="overlay hidden">
+  <div class="panel-box">
+    <div class="big-medal">🌟</div>
+    <h2>You lit up the whole sky!</h2>
+    <p>Every island crossed, every shard found — or at least, every level beaten. Lumen drifts on, brighter than before.</p>
+    <div class="stat-line">
+      <span>✦ Shards <b id="gc-shards">0 / 36</b></span>
+      <span>🏅 Golds <b id="gc-golds">0 / 12</b></span>
+      <span>💀 Deaths <b id="gc-deaths">0</b></span>
+    </div>
+    <div class="row" style="margin-top: 18px;">
+      <button id="btn-again" class="btn" type="button">Play again</button>
+      <button id="btn-gc-menu" class="btn ghost" type="button">Menu</button>
+    </div>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js" } }
+</script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
