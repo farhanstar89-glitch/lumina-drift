@@ -82,8 +82,8 @@ export const LEVELS = [
       P(0, 0, 0, 7, 7), P(0, 0.8, -9, 6, 6), P(0, 1.6, -17, 4, 4),
       P(0, 2.4, -24, 6, 5),
     ],
-    shards: [S(0, 2.2, -9), S(0, 2.8, -17), S(0, 3.6, -24)],
-    spikes: [{ x: 0, y: 0.8, z: -9, w: 6, d: 1.2 }],
+    shards: [S(0, 2.2, -11), S(0, 2.8, -17), S(0, 3.6, -24)],
+    spikes: [{ x: 0, y: 0.8, z: -11, w: 6, d: 1.2 }],
     springs: [], checkpoints: [],
   },
   // ---- World 1: Dusk Ruins ----
@@ -92,10 +92,10 @@ export const LEVELS = [
     hint: 'Light, dark, light, dark… shift with every step.',
     spawn: [0, 1, 2], goal: [0, 5.0, -32],
     plats: [
-      P(0, 0, 0, 7, 7), P(0, 0.8, -8, 4, 4, 'light'), P(-3, 1.6, -14, 4, 4, 'dark'),
-      P(3, 2.4, -20, 4, 4, 'light'), P(0, 3.2, -26, 4, 4, 'dark'), P(0, 4.0, -32, 6, 5),
+      P(0, 0, 0, 7, 7), P(0, 0.8, -8, 4, 4, 'light'), P(-2, 1.6, -14, 4, 4, 'dark'),
+      P(2, 2.4, -20, 4, 4, 'light'), P(0, 3.2, -26, 4, 4, 'dark'), P(0, 4.0, -32, 6, 5),
     ],
-    shards: [S(0, 2.0, -8, 'light'), S(-3, 2.8, -14, 'dark'), S(0, 5.2, -32)],
+    shards: [S(0, 2.0, -8, 'light'), S(-2, 2.8, -14, 'dark'), S(0, 5.2, -32)],
     spikes: [], springs: [], checkpoints: [],
   },
   {

@@ -934,6 +934,12 @@ window.__lumina = {
     };
   },
   levelData: () => LEVELS[levelIdx],
+  // live platform positions (movers included, current centers)
+  platforms: () => colliders.map((c) => ({
+    x: (c.minX + c.maxX) / 2, z: (c.minZ + c.maxZ) / 2,
+    w: c.maxX - c.minX, d: c.maxZ - c.minZ, top: c.top, t: c.plat.t,
+    baseX: c.baseX, baseZ: c.baseZ,
+  })),
   playerPos: () => ({ x: player.pos.x, y: player.pos.y, z: player.pos.z }),
   startLevel,
 };

@@ -76,10 +76,10 @@ while (Date.now() - t0 < BOT_MS) {
   const snap = await page.evaluate(() => {
     const L = window.__lumina.levelData();
     const pos = window.__lumina.playerPos();
+    // nearest platform ahead by LIVE position (movers move), not impossibly high
     let target = null;
-    for (const p of L.plats) {
-      // nearest platform ahead that isn't impossibly high (jump reaches 2.4)
-      if (p.z < pos.z - 1 && p.y - pos.y <= 3.0) {
+    for (const p of window.__lumina.platforms()) {
+      if (p.z < pos.z - 1 && p.top - pos.y <= 3.0) {
         if (!target || p.z > target.z) target = p;
       }
     }
@@ -92,8 +92,8 @@ while (Date.now() - t0 < BOT_MS) {
       vy: window.__lumina.vy,
       phase: window.__lumina.phase,
       ground: window.__lumina.groundPlat(),
-      targetX: target ? target.x : L.goal[0],
-      targetT: target ? target.t : 'solid',
+      target,
+      goalX: L.goal[0],
       spikes: L.spikes || [],
     };
   });
@@ -101,11 +101,31 @@ while (Date.now() - t0 < BOT_MS) {
   if (snap.state === 'complete') break;
   if (snap.state !== 'playing') break;
   if (snap.grounded) { coyoteUsed = false; shiftedThisJump = false; } // back on the ground: coyote jump available again
-  const dx = snap.targetX - snap.pos.x;
+  const targetX = snap.target ? snap.target.x : snap.goalX;
+  const targetT = snap.target ? snap.target.t : 'solid';
+  const dx = targetX - snap.pos.x;
   const aligned = Math.abs(dx) <= 0.9;
   const edgeDist = snap.ground ? snap.pos.z - (snap.ground.z - snap.ground.d / 2) : 99;
-  const phaseMismatch = (snap.targetT === 'light' && snap.phase === 'dark')
-    || (snap.targetT === 'dark' && snap.phase === 'light');
+  const phaseMismatch = (targetT === 'light' && snap.phase === 'dark')
+    || (targetT === 'dark' && snap.phase === 'light');
+  // Mover target swung far from its base: wait at the base line, don't chase.
+  const moverOff = snap.target && snap.target.t === 'move' &&
+    (Math.abs(snap.target.x - snap.target.baseX) > 2 ||
+     Math.abs(snap.target.z - snap.target.baseZ) > 2);
+  if (moverOff) {
+    await setKey('KeyW', false);
+    const bx = snap.target.baseX - snap.pos.x;
+    if (bx > 0.5) await setKey('KeyD', true);
+    else if (bx < -0.5) await setKey('KeyA', true);
+    else { await setKey('KeyA', false); await setKey('KeyD', false); }
+    await page.waitForTimeout(80);
+    continue;
+  }
+  // Gap from the ground platform's far edge to the target's near edge (live).
+  // If it's beyond jump range, don't run off — wait for the mover to come close.
+  const gapZ = snap.target && snap.ground
+    ? (snap.ground.z - snap.ground.d / 2) - (snap.target.z + snap.target.d / 2)
+    : 0;
   // Spike strip ahead on the current line: hop over it.
   const spikeAhead = snap.grounded && (snap.spikes || []).some((s) =>
     Math.abs(s.x - snap.pos.x) < s.w / 2 + 0.3 &&
@@ -133,10 +153,10 @@ while (Date.now() - t0 < BOT_MS) {
     await setKey('KeyW', edgeDist > 3.0);
     await setKey(dx > 0 ? 'KeyD' : 'KeyA', true);
   } else {
-    await setKey('KeyW', true);
+    await setKey('KeyW', gapZ <= 4.5);
     await setKey('KeyA', false);
     await setKey('KeyD', false);
-    if (edgeDist < 2.2) await page.keyboard.press('Space');
+    if (gapZ <= 4.5 && edgeDist < 2.2) await page.keyboard.press('Space');
   }
   await page.waitForTimeout(80);
 }
